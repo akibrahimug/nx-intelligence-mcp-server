@@ -1,0 +1,7 @@
+{
+  "name": "proj-b",
+  "sourceRoot": "libs/proj-b/src",
+  "projectType": "library",
+  "tags": ["scope:cycle"],
+  "implicitDependencies": ["proj-c"]
+}

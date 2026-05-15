@@ -48,6 +48,18 @@ export async function getProjectGraph(
     );
   }
 
+  // Override Nx's cached workspaceRoot constant for this call. The module pins
+  // its value on first load (from process.cwd()), so without this any call with
+  // a different root than the first one would silently get the original graph.
+  try {
+    const wsRootMod = (await import('nx/src/utils/workspace-root.js')) as {
+      setWorkspaceRoot?: (r: string) => void;
+    };
+    wsRootMod.setWorkspaceRoot?.(root);
+  } catch {
+    // Best-effort. Continue without forced override.
+  }
+
   try {
     const graph = await devkit.createProjectGraphAsync({ exitOnError: false });
     graphCache.set(root, graph);
