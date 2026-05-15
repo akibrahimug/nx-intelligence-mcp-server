@@ -115,6 +115,35 @@ describe('affected_projects: against seeded clean fixture', () => {
     }
   });
 
+  it('returns the induced subgraph when format=graph', async () => {
+    const { client, close } = await makeClient(workspace);
+    try {
+      const res = await client.callTool({
+        name: 'affected_projects',
+        arguments: { since: 'HEAD~1', format: 'graph' },
+      });
+      expect(res.isError).toBeFalsy();
+      const content = res.content as Array<{ type: string; text: string }>;
+      const parsed = JSON.parse(content[0]?.text ?? '{}') as {
+        format: string;
+        nodes: Array<{ name: string; tags: string[] }>;
+        edges: Array<{ from: string; to: string }>;
+        count: number;
+      };
+      expect(parsed.format).toBe('graph');
+      expect(parsed.count).toBe(3);
+      expect(parsed.nodes.map((n) => n.name).sort()).toEqual(['shell', 'ui', 'utils']);
+      // edges should be deterministic and only between affected projects
+      expect(parsed.edges).toEqual([
+        { from: 'shell', to: 'ui' },
+        { from: 'shell', to: 'utils' },
+        { from: 'ui', to: 'utils' },
+      ]);
+    } finally {
+      await close();
+    }
+  });
+
   it('surfaces a GIT_ERROR for an unknown ref', async () => {
     const { client, close } = await makeClient(workspace);
     try {

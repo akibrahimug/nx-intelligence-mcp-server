@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, delimiter as PATH_DELIM, resolve } from 'node:path';
+import type { ProjectGraph } from '@nx/devkit';
 import { execaNode } from 'execa';
 import { z } from 'zod';
 import { gitRef, type ProjectName, projectName } from '../core/brands.js';
 import { defineTool } from '../core/define-tool.js';
-import { err, ok, toolError } from '../core/result.js';
+import { getProjectGraph } from '../core/nx-workspace.js';
+import { err, ok, type Result, type ToolError, toolError } from '../core/result.js';
 
 const require_ = createRequire(import.meta.url);
 
@@ -14,8 +16,6 @@ function resolveBundledNxPaths(): { binPath: string; nodePath: string } {
   const pkg = JSON.parse(readFileSync(nxPkgPath, 'utf8')) as { bin?: { nx?: string } };
   const binRel = pkg.bin?.nx;
   if (!binRel) throw new Error('nx package.json has no bin.nx field');
-  // nxPkgPath = .../node_modules/.pnpm/nx@22.7.2/node_modules/nx/package.json
-  // We want the .../node_modules so that Node can resolve `nx/bin/nx.js`.
   const nodePath = dirname(dirname(nxPkgPath));
   return { binPath: resolve(dirname(nxPkgPath), binRel), nodePath };
 }
@@ -28,23 +28,81 @@ const inputSchema = {
     .min(1)
     .describe('Git ref (SHA, branch, tag) to compare against, e.g. "main" or "HEAD~1"'),
   head: z.string().min(1).optional().describe('Target git ref. Defaults to HEAD.'),
+  format: z
+    .enum(['list', 'graph'])
+    .optional()
+    .describe(
+      '"list" (default) returns project names; "graph" returns the induced subgraph (nodes + edges) over affected projects.',
+    ),
 };
+
+// --- Conditional return type: callers asking for 'graph' narrow to GraphResult. ---
+type ListResult = {
+  readonly format: 'list';
+  readonly projects: readonly ProjectName[];
+  readonly count: number;
+};
+type GraphResult = {
+  readonly format: 'graph';
+  readonly nodes: ReadonlyArray<{
+    readonly name: ProjectName;
+    readonly tags: readonly string[];
+  }>;
+  readonly edges: ReadonlyArray<{ readonly from: ProjectName; readonly to: ProjectName }>;
+  readonly count: number;
+};
+type Format = 'list' | 'graph';
+type ResultFor<F extends Format> = F extends 'graph' ? GraphResult : ListResult;
+
+async function shapeAffected<F extends Format>(
+  format: F,
+  affected: readonly ProjectName[],
+  loadGraph: () => Promise<Result<ProjectGraph, ToolError>>,
+): Promise<Result<ResultFor<F>, ToolError>> {
+  if (format === 'list') {
+    const value: ListResult = { format: 'list', projects: affected, count: affected.length };
+    // Cast is safe: F === 'list' here so ResultFor<F> === ListResult, but TS can't
+    // narrow ResultFor inside a generic implementation — known limitation of conditional
+    // types. The call-site narrowing for callers is what matters.
+    return ok(value) as Result<ResultFor<F>, ToolError>;
+  }
+  const graphResult = await loadGraph();
+  if (!graphResult.ok) return err(graphResult.error) as Result<ResultFor<F>, ToolError>;
+  const affectedSet = new Set<string>(affected);
+  const graph = graphResult.value;
+  const nodes: GraphResult['nodes'] = affected.map((name) => ({
+    name,
+    tags: graph.nodes[name]?.data.tags ?? [],
+  }));
+  const edges: Array<{ from: ProjectName; to: ProjectName }> = [];
+  for (const [from, deps] of Object.entries(graph.dependencies)) {
+    if (!affectedSet.has(from)) continue;
+    for (const dep of deps) {
+      if (!affectedSet.has(dep.target)) continue;
+      const fromBranded = projectName(from);
+      const toBranded = projectName(dep.target);
+      if (fromBranded.ok && toBranded.ok) {
+        edges.push({ from: fromBranded.value, to: toBranded.value });
+      }
+    }
+  }
+  edges.sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+  const value: GraphResult = { format: 'graph', nodes, edges, count: affected.length };
+  return ok(value) as Result<ResultFor<F>, ToolError>;
+}
 
 export const affectedProjectsTool = defineTool({
   name: 'affected_projects',
   description:
-    'List Nx projects affected by changes between two git refs (uses the bundled Nx CLI in non-daemon mode).',
+    'List Nx projects affected by changes between two git refs. format="list" (default) returns project names; format="graph" returns the induced subgraph over affected projects.',
   inputSchema,
   handler: async (input, ctx) => {
     const sinceRef = gitRef(input.since);
     if (!sinceRef.ok) return err(sinceRef.error);
     const headRef = gitRef(input.head ?? 'HEAD');
     if (!headRef.ok) return err(headRef.error);
+    const format: Format = input.format ?? 'list';
 
-    // Nx's CLI walks up from `cwd` looking for `node_modules/nx`. The user's workspace
-    // typically has its own nx installed, but our tests (and users who haven't installed
-    // nx alongside our package) need a fallback. Prepend the path to our bundled nx so
-    // Node's module resolution can find it via NODE_PATH.
     const parentNodePath = process.env['NODE_PATH'];
     const childNodePath = parentNodePath
       ? `${NX_NODE_PATH}${PATH_DELIM}${parentNodePath}`
@@ -106,6 +164,7 @@ export const affectedProjectsTool = defineTool({
       branded.push(r.value);
     }
     branded.sort();
-    return ok({ projects: branded, count: branded.length });
+
+    return shapeAffected(format, branded, () => getProjectGraph(ctx.workspaceRoot));
   },
 });
