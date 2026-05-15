@@ -2,8 +2,8 @@ node_modules
 dist
 coverage
 .DS_Store
-.nx/cache
-.nx/workspace-data
+**/.nx/cache
+**/.nx/workspace-data
 *.log
 
 # Local Claude Code state — not project content

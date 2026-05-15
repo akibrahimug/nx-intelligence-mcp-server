@@ -1,0 +1,7 @@
+{
+  "name": "shell",
+  "sourceRoot": "apps/shell/src",
+  "projectType": "application",
+  "tags": ["scope:shell", "type:app"],
+  "implicitDependencies": ["ui", "utils"]
+}

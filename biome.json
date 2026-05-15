@@ -30,6 +30,9 @@
     "enabled": true,
     "rules": {
       "recommended": true,
+      "complexity": {
+        "useLiteralKeys": "off"
+      },
       "style": {
         "useImportType": "error",
         "useNodejsImportProtocol": "error"
