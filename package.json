@@ -1,0 +1,84 @@
+{
+  "name": "nx-intelligence-mcp",
+  "version": "0.0.1-next.0",
+  "description": "MCP server exposing Nx monorepo intelligence: affected projects, module boundaries, circular deps, ownership, dead exports.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "nx",
+    "monorepo",
+    "claude"
+  ],
+  "license": "MIT",
+  "author": "Kasoma Ibrahim",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akibrahimug/nx-intelligence-mcp-server.git"
+  },
+  "bugs": "https://github.com/akibrahimug/nx-intelligence-mcp-server/issues",
+  "homepage": "https://github.com/akibrahimug/nx-intelligence-mcp-server#readme",
+  "type": "module",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "bin": {
+    "nx-intelligence-mcp": "./dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "execa": "^9.6.1",
+    "zod": "^4.4.3"
+  },
+  "peerDependencies": {
+    "@nx/devkit": ">=19.0.0 <22.0.0",
+    "knip": ">=5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@nx/devkit": {
+      "optional": true
+    },
+    "knip": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.4.15",
+    "@types/node": "^20.11.0",
+    "@vitest/coverage-v8": "^4.1.6",
+    "tsup": "^8.5.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.6"
+  },
+  "packageManager": "pnpm@10.18.3",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "@esbuild/*",
+      "nx",
+      "@biomejs/biome"
+    ]
+  }
+}
