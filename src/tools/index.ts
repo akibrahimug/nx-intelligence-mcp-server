@@ -1,4 +1,4 @@
 import type { AnyToolDef } from '../core/define-tool.js';
-import { helloTool } from './hello.js';
+import { affectedProjectsTool } from './affected-projects.js';
 
-export const tools = [helloTool] as const satisfies readonly AnyToolDef[];
+export const tools = [affectedProjectsTool] as const satisfies readonly AnyToolDef[];

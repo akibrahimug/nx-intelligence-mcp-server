@@ -1,82 +1,133 @@
+import { execSync } from 'node:child_process';
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { WorkspacePath } from '../../src/core/brands.js';
 import { workspacePath } from '../../src/core/brands.js';
 import { buildServer } from '../../src/server.js';
 import { tools } from '../../src/tools/index.js';
+import { loadFixture } from '../helpers/fixture.js';
 
-async function makeLinkedPair() {
-  const wsResult = workspacePath(tmpdir());
-  if (!wsResult.ok) throw new Error(`tmpdir invalid: ${wsResult.error.message}`);
+function gitInit(dir: string): void {
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'test', GIT_AUTHOR_EMAIL: 't@e.st' };
+  const author = ['-c', 'user.email=t@e.st', '-c', 'user.name=test'];
+  execSync(`git init -q`, { cwd: dir, env });
+  execSync(`git ${author.join(' ')} add -A`, { cwd: dir, env });
+  execSync(`git ${author.join(' ')} commit -q -m init`, { cwd: dir, env });
+}
 
+function commitChange(dir: string, filePath: string, content: string): void {
+  writeFileSync(join(dir, filePath), content);
+  const author = '-c user.email=t@e.st -c user.name=test';
+  execSync(`git ${author} add -A`, { cwd: dir });
+  execSync(`git ${author} commit -q -m change`, { cwd: dir });
+}
+
+async function makeClient(
+  root: WorkspacePath,
+): Promise<{ client: Client; close: () => Promise<void> }> {
   const server = buildServer({
     name: 'nx-intelligence-mcp-test',
     version: '0.0.0',
     tools,
-    ctx: { workspaceRoot: wsResult.value },
+    ctx: { workspaceRoot: root },
   });
   const client = new Client({ name: 'test-client', version: '0.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-  return { server, client };
+  return {
+    client,
+    close: async () => {
+      await server.close();
+    },
+  };
 }
 
-describe('MCP server integration', () => {
-  it('lists the hello tool', async () => {
-    const { client, server } = await makeLinkedPair();
+describe('MCP server: tools/list', () => {
+  it('surfaces affected_projects', async () => {
+    const wsResult = workspacePath(tmpdir());
+    if (!wsResult.ok) throw new Error(wsResult.error.message);
+    const { client, close } = await makeClient(wsResult.value);
     try {
       const result = await client.listTools();
-      expect(result.tools.map((t) => t.name)).toContain('hello');
-      const hello = result.tools.find((t) => t.name === 'hello');
-      expect(hello?.description).toMatch(/inference/i);
+      const names = result.tools.map((t) => t.name);
+      expect(names).toContain('affected_projects');
     } finally {
-      await server.close();
+      await close();
     }
   });
+});
 
-  it('calls hello and returns a greeting', async () => {
-    const { client, server } = await makeLinkedPair();
+describe('affected_projects: against seeded clean fixture', () => {
+  let tmp: string;
+  let workspace: WorkspacePath;
+
+  beforeAll(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'nx-mcp-affected-'));
+    cpSync(loadFixture('clean'), tmp, { recursive: true });
+    gitInit(tmp);
+    commitChange(tmp, 'libs/utils/src/_change.ts', `// changed at ${Date.now()}\n`);
+    const r = workspacePath(tmp);
+    if (!r.ok) throw new Error(r.error.message);
+    workspace = r.value;
+  });
+
+  afterAll(() => {
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('reports all three projects affected when utils changes', async () => {
+    const { client, close } = await makeClient(workspace);
     try {
       const res = await client.callTool({
-        name: 'hello',
-        arguments: { name: 'Kasoma' },
+        name: 'affected_projects',
+        arguments: { since: 'HEAD~1' },
       });
       expect(res.isError).toBeFalsy();
       const content = res.content as Array<{ type: string; text: string }>;
-      expect(content[0]?.type).toBe('text');
-      const parsed = JSON.parse(content[0]?.text ?? '{}') as { greeting: string };
-      expect(parsed.greeting).toBe('Hello, Kasoma!');
+      const parsed = JSON.parse(content[0]?.text ?? '{}') as {
+        projects: string[];
+        count: number;
+      };
+      expect(parsed.projects).toEqual(['shell', 'ui', 'utils']);
+      expect(parsed.count).toBe(3);
     } finally {
-      await server.close();
+      await close();
     }
   });
 
-  it('shouts when loud is true', async () => {
-    const { client, server } = await makeLinkedPair();
+  it('returns an empty list when comparing HEAD to itself', async () => {
+    const { client, close } = await makeClient(workspace);
     try {
       const res = await client.callTool({
-        name: 'hello',
-        arguments: { name: 'Kasoma', loud: true },
+        name: 'affected_projects',
+        arguments: { since: 'HEAD', head: 'HEAD' },
       });
+      expect(res.isError).toBeFalsy();
       const content = res.content as Array<{ type: string; text: string }>;
-      const parsed = JSON.parse(content[0]?.text ?? '{}') as { greeting: string };
-      expect(parsed.greeting).toBe('HELLO, KASOMA!');
+      const parsed = JSON.parse(content[0]?.text ?? '{}') as { count: number };
+      expect(parsed.count).toBe(0);
     } finally {
-      await server.close();
+      await close();
     }
   });
 
-  it('returns an error result for invalid input', async () => {
-    const { client, server } = await makeLinkedPair();
+  it('surfaces a GIT_ERROR for an unknown ref', async () => {
+    const { client, close } = await makeClient(workspace);
     try {
       const res = await client.callTool({
-        name: 'hello',
-        arguments: { name: '' },
+        name: 'affected_projects',
+        arguments: { since: 'nonexistent-ref-xyz' },
       });
-      expect(res.isError).toBeTruthy();
+      expect(res.isError).toBe(true);
+      const content = res.content as Array<{ type: string; text: string }>;
+      const parsed = JSON.parse(content[0]?.text ?? '{}') as { code: string };
+      expect(parsed.code).toBe('GIT_ERROR');
     } finally {
-      await server.close();
+      await close();
     }
   });
 });

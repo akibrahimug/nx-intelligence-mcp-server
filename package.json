@@ -50,6 +50,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "execa": "^9.6.1",
+    "nx": ">=19.0.0 <23.0.0",
     "zod": "^4.4.3"
   },
   "peerDependencies": {
