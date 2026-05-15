@@ -1,0 +1,6 @@
+{
+  "name": "private-thing",
+  "sourceRoot": "libs/private-thing/src",
+  "projectType": "library",
+  "tags": ["scope:private"]
+}

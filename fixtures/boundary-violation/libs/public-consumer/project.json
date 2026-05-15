@@ -1,0 +1,7 @@
+{
+  "name": "public-consumer",
+  "sourceRoot": "libs/public-consumer/src",
+  "projectType": "library",
+  "tags": ["scope:public"],
+  "implicitDependencies": ["private-thing"]
+}

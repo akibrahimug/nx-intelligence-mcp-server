@@ -1,0 +1,27 @@
+{
+  "root": true,
+  "overrides": [
+    {
+      "files": ["*.ts", "*.tsx", "*.js", "*.jsx"],
+      "rules": {
+        "@nx/enforce-module-boundaries": [
+          "error",
+          {
+            "enforceBuildableLibDependency": true,
+            "allow": [],
+            "depConstraints": [
+              {
+                "sourceTag": "scope:public",
+                "onlyDependOnLibsWithTags": ["scope:public", "scope:shared"]
+              },
+              {
+                "sourceTag": "scope:private",
+                "onlyDependOnLibsWithTags": ["scope:private", "scope:shared"]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
