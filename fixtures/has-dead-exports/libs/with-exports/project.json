@@ -1,0 +1,6 @@
+{
+  "name": "with-exports",
+  "sourceRoot": "libs/with-exports/src",
+  "projectType": "library",
+  "tags": ["scope:test"]
+}
