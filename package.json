@@ -1,6 +1,6 @@
 {
   "name": "nx-intelligence-mcp",
-  "version": "0.0.1-next.0",
+  "version": "0.1.0",
   "description": "MCP server exposing Nx monorepo intelligence: affected projects, module boundaries, circular deps, ownership, dead exports.",
   "keywords": [
     "mcp",
