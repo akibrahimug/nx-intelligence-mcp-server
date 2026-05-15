@@ -1,0 +1,14 @@
+node_modules
+dist
+coverage
+.DS_Store
+.nx/cache
+.nx/workspace-data
+*.log
+
+# Local Claude Code state — not project content
+.claude/
+
+# Fixture git histories are seeded by tests and must not be tracked
+fixtures/**/.git
+fixtures/**/node_modules
